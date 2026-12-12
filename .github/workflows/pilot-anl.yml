@@ -3,18 +3,21 @@ on:
   push:
     branches: [main]
     paths: [.github/workflows/pilot-anl.yml]
+  workflow_dispatch:
   schedule:
-    - cron: '42 9,15,21 12 12 *'
-    - cron: '42 3,9,15,21 13,14 12 *'
-    - cron: '42 3 15 12 *'
+    - cron: '42 9 12 12 *'
+    - cron: '12,42 10-23 12 12 *'
+    - cron: '12,42 * 13,14 12 *'
+    - cron: '12,42 0-5 15 12 *'
 permissions:
+  actions: read
   contents: read
 concurrency:
   group: anl-publish
   cancel-in-progress: false
 jobs:
   pilot:
-    if: github.repository == 'kerryeva/weather-map-anl' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && (github.event_name == 'schedule' || github.event.before == 'a90ece924701ed2dad9eeac7f592d26d5c542a4c')
+    if: github.repository == 'kerryeva/weather-map-anl' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.before == '1a7da08999b9443a88a1aca8a328ea8d38f7b0d3')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -22,14 +25,20 @@ jobs:
       POLYGON_CLIPPING_MAX_QUEUE_SIZE: '2000000'
     steps:
       - name: Limit pilot to December 2026 UTC
-        id: window
+        id: date
         run: |
           if [[ "$(date -u +%Y%m%d%H%M)" < 202612150600 ]]; then
             echo "active=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        if: steps.window.outputs.active == 'true'
+        if: steps.date.outputs.active == 'true'
         with: {persist-credentials: false}
+      - name: Check completion before installing dependencies
+        if: steps.date.outputs.active == 'true'
+        id: window
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node automation/scheduler/gate.mjs
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         if: steps.window.outputs.active == 'true'
         with: {python-version: '3.12'}
@@ -42,7 +51,8 @@ jobs:
       - name: Run offline regression tests
         if: steps.window.outputs.active == 'true'
         run: python -m unittest discover -s tests && npm test
-      - name: Check all existing products on push or publish due cycles on schedule
+      - name: Inspect on push or verify due analyses
+        id: result
         if: steps.window.outputs.active == 'true'
         env:
           ANL_R2_ACCOUNT_ID: ${{ secrets.ANL_R2_ACCOUNT_ID }}
@@ -52,6 +62,9 @@ jobs:
         run: |
           case "$GITHUB_EVENT_NAME" in
             push) python -u scripts/pilot.py inspect ;;
-            schedule) python -u scripts/pilot.py publish ;;
+            schedule|workflow_dispatch) python -u scripts/pilot.py publish ;;
             *) exit 1 ;;
           esac
+      - name: All due cycles verified
+        if: success() && steps.result.outputs.confirmed == 'true'
+        run: echo "No outstanding due cycles"

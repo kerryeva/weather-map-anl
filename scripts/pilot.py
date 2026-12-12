@@ -1,11 +1,11 @@
-"""Bounded December 2026 ANL pilot. Only a scheduled main run can publish."""
+"""Bounded December 2026 ANL pilot. Only main schedules and dispatches can publish."""
 
 import json
 import os
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import cycle_runner as runner
@@ -102,6 +102,7 @@ def produce(client, at, generate, check=runner.probe, sleep=time.sleep):
         raise ValueError("outside pilot")
     completed = 0
     waits = iter((120, 300))
+    waiting = False
     while completed < 2:
         store = PilotStore(client, at, writable=True)
         result = runner.run_once(at, store, generate, check)
@@ -109,15 +110,21 @@ def produce(client, at, generate, check=runner.probe, sleep=time.sleep):
         if result["status"] == "current":
             break
         if result["status"] == "waiting":
+            waiting = True
             delay = next(waits, None)
             if delay is None or (STOP - now()).total_seconds() <= delay:
                 break
             sleep(delay)
             continue
+        waiting = False
         completed += 1
     missing = inspect(client, at, full=at >= START + 11 * runner.STEP)
     if missing:
+        if waiting and now() < STOP - timedelta(minutes=30):
+            report(status="pending", missing=missing)
+            return False
         raise RuntimeError("due pilot cycles still missing")
+    return True
 
 
 def main(mode):
@@ -126,7 +133,7 @@ def main(mode):
             or os.getenv("GITHUB_REF") != "refs/heads/main"
             or os.getenv("GITHUB_RUN_ATTEMPT") != "1"
             or (mode, os.getenv("GITHUB_EVENT_NAME")) not in
-            {("inspect", "push"), ("publish", "schedule")}):
+            {("inspect", "push"), ("publish", "schedule"), ("publish", "workflow_dispatch")}):
         raise ValueError("unexpected pilot event")
     if at >= STOP or (mode == "publish" and at < START):
         print("Outside pilot window. No connection.")
@@ -140,7 +147,10 @@ def main(mode):
         inspect(client, at, full=True)
         return
     with tempfile.TemporaryDirectory() as directory:
-        produce(client, at, lambda stamp: runner.build(stamp, Path(directory)))
+        confirmed = produce(client, at, lambda stamp: runner.build(stamp, Path(directory)))
+    if confirmed and os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            print("confirmed=true", file=out)
 
 
 if __name__ == "__main__":

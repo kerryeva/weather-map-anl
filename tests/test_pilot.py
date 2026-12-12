@@ -31,6 +31,7 @@ class PilotTests(unittest.TestCase):
         self.enterContext(patch.object(pilot, "BASE", {
             c: row["revision"][:12] for c, row in self.baseline.items()
         }))
+        self.enterContext(patch.dict(os.environ, GITHUB_OUTPUT=""))
         self.log = self.enterContext(patch.object(pilot, "report"))
         self.time = self.enterContext(patch.object(pilot, "now", return_value=pilot.START))
         self.enterContext(patch.object(self.api, "delete_object", side_effect=AssertionError))
@@ -40,7 +41,7 @@ class PilotTests(unittest.TestCase):
     def run_at(self, i, check=lambda c: "ready"):
         at = pilot.START + i * runner.STEP
         self.time.return_value = at
-        pilot.produce(self.api, at, self.build, check, self.wait)
+        return pilot.produce(self.api, at, self.build, check, self.wait)
 
     def test_all_slots_repeat_and_preserve_existing(self):
         before = self.api.objects.copy()
@@ -63,8 +64,7 @@ class PilotTests(unittest.TestCase):
 
     def test_missing_supplement_then_newest_and_gap(self):
         before = self.api.objects.copy()
-        with self.assertRaisesRegex(RuntimeError, "missing"):
-            self.run_at(0, lambda c: "waiting-f000")
+        self.assertFalse(self.run_at(0, lambda c: "waiting-f000"))
         self.assertEqual(self.wait.call_args_list, [call(120), call(300)])
         self.assertEqual(self.api.objects, before)
         self.run_at(1)
@@ -162,11 +162,44 @@ class PilotTests(unittest.TestCase):
         from pathlib import Path
         import re
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/pilot-anl.yml"
+        def expand(spec):
+            if spec == "*":
+                return range(24)
+            if "-" in spec:
+                first, last = map(int, spec.split("-"))
+                return range(first, last + 1)
+            return list(map(int, spec.split(",")))
+
         actual = []
-        for minute, hours, days, month in re.findall(
-                r"cron: '(\d+) ([\d,]+) ([\d,]+) (\d+) \*'", workflow.read_text()):
-            for day in days.split(","):
-                for hour in hours.split(","):
-                    actual.append(datetime(2026, int(month), int(day), int(hour), int(minute),
-                                           tzinfo=pilot.UTC))
-        self.assertEqual(actual, [pilot.START + i * runner.STEP for i in range(12)])
+        for minutes, hours, days, month in re.findall(
+                r"cron: '([0-9,]+) ([0-9,*-]+) ([0-9,]+) ([0-9]+) [*]'", workflow.read_text()):
+            for day in expand(days):
+                for hour in expand(hours):
+                    for minute in expand(minutes):
+                        actual.append(datetime(2026, int(month), day, hour, minute, tzinfo=pilot.UTC))
+        expected = []
+        at = pilot.START
+        while at < pilot.STOP:
+            expected.append(at)
+            at += timedelta(minutes=30)
+        self.assertEqual(actual, expected)
+        self.assertEqual(pilot.due(actual[-1]), set(pilot.PILOT))
+
+    def test_dispatch_duplicate_after_schedule_and_confirmation(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile() as output:
+            env = dict(GITHUB_RUN_ATTEMPT="1", GITHUB_REPOSITORY="kerryeva/weather-map-anl",
+                       GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="workflow_dispatch",
+                       GITHUB_OUTPUT=output.name)
+            self.run_at(0)
+            with patch.dict(os.environ, env), patch.object(pilot, "connect", return_value=self.api), \
+                    patch.object(self.api, "put_object", side_effect=AssertionError):
+                pilot.main("publish")
+            self.assertEqual(output.read(), b"confirmed=true\n")
+
+    def test_last_unavailable_cycle_fails_visibly(self):
+        at = pilot.STOP - timedelta(minutes=18)
+        self.time.return_value = at
+        with self.assertRaisesRegex(RuntimeError, "missing"):
+            pilot.produce(self.api, at, self.build, lambda c: "waiting-anl", self.wait)
+        self.build.assert_not_called()
