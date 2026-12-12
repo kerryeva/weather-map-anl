@@ -1,0 +1,36 @@
+name: ANL payload comparison
+on:
+  push:
+    branches: [test/anl-benchmark]
+    paths: [.github/workflows/content.yml]
+permissions:
+  contents: read
+concurrency:
+  group: anl-content-test
+  cancel-in-progress: false
+jobs:
+  verify-content:
+    if: github.repository == 'kerryeva/weather-map-anl'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      POLYGON_CLIPPING_MAX_QUEUE_SIZE: '2000000'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with: {node-version: '26.13.1', package-manager-cache: false}
+      - run: python -m pip install -r requirements.txt && npm ci --ignore-scripts --no-audit --no-fund
+      - run: python -m unittest discover -s tests && npm test
+      - name: Generate and verify 2026-12-12 00 UTC
+        run: |
+          python -u scripts/analyze.py 2026121200 --levels 1000 925 850 700 500 300 250 200 --special | tee build.log
+          python scripts/verify.py "$(head -1 build.log)"
+      - name: Hash uncompressed vector tiles, source grids and winds
+        run: |
+          node -p "process.versions.zlib"
+          python scripts/content_hash.py "$(head -1 build.log)" | tee fingerprints.log
+          grep -E '^(Content|Grid) fingerprint' fingerprints.log >> "$GITHUB_STEP_SUMMARY"
