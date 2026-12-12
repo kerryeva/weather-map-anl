@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "styles": {
+    "cape":{"kind":"fill","unit":"J/kg","sigma":0.5,"breaks":[500,1000,1500,2000,2500],"colors":["#c8e6b4","#8ccd78","#fadc5a","#f08c3c","#c82832"],"openEnd":true,"exclusiveFirst":true},
+    "cin":{"kind":"fill","unit":"J/kg","sigma":0.5,"breaks":[-25,-50,-100,-200,-400],"colors":["#ffeac5","#f7c580","#e29152","#c95735","#843732"],"descending":true,"openEnd":true},
+    "pwat":{"kind":"line","unit":"kg/m²","interval":10,"color":"#127b83"},
+    "specialPressure":{"kind":"line","unit":"hPa","interval":50,"color":"#905024"},
+    "specialHeight":{"kind":"line","unit":"gpm","interval":1000,"color":"#905024"},
+    "freezingHeight":{"kind":"line","unit":"gpm","interval":500,"color":"#305a99"}
+  },
+  "products": [
+    {"group":"convection","id":"cape","label":"地面气块 CAPE","source":"anl","level":"surface","fields":["CAPE"]},
+    {"group":"convection","id":"cin","label":"地面气块 CIN","source":"anl","level":"surface","fields":["CIN"]},
+    {"group":"convection","id":"pwat","label":"整层可降水量","source":"anl","scope":"column","level":"entire atmosphere (considered as a single layer)","fields":["PWAT"]},
+    {"group":"aviation","id":"pressure","label":"对流层顶气压","source":"anl","scope":"tropopause","level":"tropopause","fields":["PRES"],"style":"specialPressure"},
+    {"group":"aviation","id":"height","label":"对流层顶位势高度","source":"anl","scope":"tropopause","level":"tropopause","fields":["HGT"],"style":"specialHeight"},
+    {"group":"aviation","id":"temp","label":"对流层顶气温","source":"anl","scope":"tropopause","level":"tropopause","fields":["TMP"]},
+    {"group":"aviation","id":"wind","label":"对流层顶风场","source":"anl","scope":"tropopause","level":"tropopause","fields":["UGRD","VGRD"]},
+    {"group":"aviation","id":"pressure","label":"最大风速层气压","source":"anl","scope":"maxwind","level":"max wind","fields":["PRES"],"style":"specialPressure"},
+    {"group":"aviation","id":"height","label":"最大风速层位势高度","source":"anl","scope":"maxwind","level":"max wind","fields":["HGT"],"style":"specialHeight"},
+    {"group":"aviation","id":"wind","label":"最大风速层风场","source":"anl","scope":"maxwind","level":"max wind","fields":["UGRD","VGRD"]},
+    {"group":"aviation","id":"speed","label":"最大风速层等风速线","source":"anl","scope":"maxwind","level":"max wind","fields":["UGRD","VGRD"]},
+    {"group":"aviation","id":"height","label":"0℃ 等温面位势高度","source":"anl","scope":"zero","level":"0C isotherm","fields":["HGT"],"style":"freezingHeight"},
+    {"group":"aviation","id":"height","label":"对流层最高冻结层位势高度","source":"anl","scope":"highest-freezing","level":"highest tropospheric freezing level","fields":["HGT"],"style":"freezingHeight"}
+  ]
+}

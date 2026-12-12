@@ -1,0 +1,10 @@
+.venv/
+node_modules/
+work/
+__pycache__/
+*.pyc
+.env*
+*.grib2
+*.f32
+*.pmtiles
+.DS_Store

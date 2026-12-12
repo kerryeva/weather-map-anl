@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "levels": [1000, 925, 850, 700, 500, 300, 250, 200],
+  "groups": {"surface": "地面分析", "upper": "高空分析", "convection": "对流与水汽", "aviation": "航空专项"},
+  "styles": {
+    "pressure": {"kind": "line", "interval": 2.5, "unit": "hPa", "color": "#905024"},
+    "height": {"kind": "line", "interval": 40, "unit": "gpm", "color": "#905024"},
+    "temp": {"kind": "line", "interval": 4, "unit": "°C", "color": "#c43434",
+      "coldFill": {"breaks": [-68, -72, -76, -80], "colors": ["#d8cef5", "#b19be8", "#8768d6", "#5b38b5"], "descending": true, "openEnd": true}},
+    "dewpoint": {"kind": "line", "interval": 4, "unit": "°C", "color": "#c43434"},
+    "rh": {"kind": "fill", "breaks": [85, 90, 95, 100], "colors": ["#b6dceb", "#6bb2d2", "#247eac"], "unit": "%"},
+    "wind": {"kind": "wind", "unit": "m/s"},
+    "speed": {"kind": "line", "interval": 10, "unit": "m/s", "color": "#1245a1"}
+  },
+  "products": [
+    {"group":"surface","id":"pressure","label":"海平面气压","source":"anl","level":"mean sea level","fields":["PRMSL"]},
+    {"group":"upper","id":"height","label":"位势高度","source":"anl","level":"{p} mb","fields":["HGT"]},
+    {"group":"upper","id":"temp","label":"气温","source":"anl","level":"{p} mb","fields":["TMP"]},
+    {"group":"upper","id":"wind","label":"风场","source":"anl","level":"{p} mb","fields":["UGRD","VGRD"]},
+    {"group":"upper","id":"speed","label":"等风速线","source":"anl","level":"{p} mb","fields":["UGRD","VGRD"],"levels":[300,250,200]},
+    {"group":"upper","id":"rh","label":"相对湿度","source":"anl","level":"{p} mb","fields":["RH"],"levels":[850,700]},
+    {"group":"surface","id":"temp","label":"2米气温","source":"f000","level":"2 m above ground","fields":["TMP"]},
+    {"group":"surface","id":"dewpoint","label":"2米露点","source":"f000","level":"2 m above ground","fields":["DPT"]},
+    {"group":"surface","id":"rh","label":"2米相对湿度","source":"f000","level":"2 m above ground","fields":["RH"]},
+    {"group":"surface","id":"wind","label":"10米风场","source":"f000","level":"10 m above ground","fields":["UGRD","VGRD"]}
+  ]
+}

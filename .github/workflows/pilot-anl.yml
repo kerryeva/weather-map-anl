@@ -1,0 +1,57 @@
+name: ANL 12-cycle pilot
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/pilot-anl.yml]
+  schedule:
+    - cron: '42 9,15,21 12 12 *'
+    - cron: '42 3,9,15,21 13,14 12 *'
+    - cron: '42 3 15 12 *'
+permissions:
+  contents: read
+concurrency:
+  group: anl-publish
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: github.repository == 'kerryeva/weather-map-anl' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && (github.event_name == 'schedule' || github.event.before == 'a90ece924701ed2dad9eeac7f592d26d5c542a4c')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      POLYGON_CLIPPING_MAX_QUEUE_SIZE: '2000000'
+    steps:
+      - name: Limit pilot to December 2026 UTC
+        id: window
+        run: |
+          if [[ "$(date -u +%Y%m%d%H%M)" < 202612150600 ]]; then
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: steps.window.outputs.active == 'true'
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: steps.window.outputs.active == 'true'
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        if: steps.window.outputs.active == 'true'
+        with: {node-version: '26.13.1', package-manager-cache: false}
+      - name: Install pinned dependencies
+        if: steps.window.outputs.active == 'true'
+        run: python -m pip install -r requirements.txt boto3==1.44.3 && npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run offline regression tests
+        if: steps.window.outputs.active == 'true'
+        run: python -m unittest discover -s tests && npm test
+      - name: Check all existing products on push or publish due cycles on schedule
+        if: steps.window.outputs.active == 'true'
+        env:
+          ANL_R2_ACCOUNT_ID: ${{ secrets.ANL_R2_ACCOUNT_ID }}
+          ANL_R2_BUCKET: ${{ secrets.ANL_R2_BUCKET }}
+          ANL_R2_ACCESS_KEY_ID: ${{ secrets.ANL_R2_ACCESS_KEY_ID }}
+          ANL_R2_SECRET_ACCESS_KEY: ${{ secrets.ANL_R2_SECRET_ACCESS_KEY }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            push) python -u scripts/pilot.py inspect ;;
+            schedule) python -u scripts/pilot.py publish ;;
+            *) exit 1 ;;
+          esac
