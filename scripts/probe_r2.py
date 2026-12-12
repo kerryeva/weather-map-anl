@@ -89,6 +89,8 @@ class Probe:
     def check(self, folder):
         if publish(self, folder, False) != 43:
             raise ValueError("wrong initial count")
+        if self.index() != ({}, None) or self.writes != 43:
+            raise ValueError("incomplete cycle was exposed")
         if publish(self, folder) != 4:
             raise ValueError("wrong backfill count")
         written = self.writes
@@ -96,7 +98,11 @@ class Probe:
             raise ValueError("duplicate upload")
         entries, _ = self.index()
         (cycle,) = entries
-        manifest = json.loads(self.read(f"runs/{cycle}/{entries[cycle]['revision']}/manifest.json"))
+        revision = entries[cycle]["revision"]
+        body = self.read(f"runs/{cycle}/{revision}/manifest.json")
+        if digest(body) != revision or written != 49:
+            raise ValueError("wrong manifest or write count")
+        manifest = json.loads(body)
         if len(manifest["products"]) != 47:
             raise ValueError("incomplete manifest")
         for p in manifest["products"]:
@@ -112,6 +118,7 @@ class Probe:
             or response["Body"].read() != self.owned[key][:127]
         ):
             raise ValueError("range validation")
+        print("Cycle", cycle, "bytes", self.size(), "writes", written, "revision", revision, flush=True)
         print(
             "ANL: verified 43 + 4 products, repeat 0 uploads, 47 SHA-256 checks, HTTP 206",
             flush=True,

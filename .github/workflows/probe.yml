@@ -32,9 +32,9 @@ jobs:
         run: test "$ACCOUNT$BUCKET$ACCESS$SECRET" = truetruetruetrue
       - run: python -m pip install -r requirements.txt boto3==1.44.3 && npm ci --ignore-scripts --no-audit --no-fund
       - run: python -m unittest discover -s tests && npm test
-      - name: Generate and verify one cycle
+      - name: Generate and verify 2026-12-12 00 UTC
         run: |
-          python -u scripts/analyze.py 2026121118 --levels 1000 925 850 700 500 300 250 200 --special | tee build.log
+          python -u scripts/analyze.py 2026121200 --levels 1000 925 850 700 500 300 250 200 --special | tee build.log
           python scripts/verify.py "$(head -1 build.log)"
       - name: Check ANL writes, backfill, idempotence, byte ranges and cleanup
         env:
@@ -42,4 +42,8 @@ jobs:
           ANL_R2_BUCKET: ${{ secrets.ANL_R2_BUCKET }}
           ANL_R2_ACCESS_KEY_ID: ${{ secrets.ANL_R2_ACCESS_KEY_ID }}
           ANL_R2_SECRET_ACCESS_KEY: ${{ secrets.ANL_R2_SECRET_ACCESS_KEY }}
-        run: python scripts/probe_r2.py "$(head -1 build.log)"
+        run: |
+          set -o pipefail
+          python scripts/probe_r2.py "$(head -1 build.log)" | tee probe.log
+          grep -qx 'Probe prefix verified empty' probe.log
+          grep -E '^(Cycle |ANL: |Probe prefix verified empty)' probe.log >> "$GITHUB_STEP_SUMMARY"
