@@ -137,3 +137,43 @@ def publish(store, folder, with_surface=True):
         raise ValueError("manifest readback failed")
     store.commit(document, etag)
     return len(pending)
+
+
+def cleanup_expired(store):
+    """Retire only validated run objects older than the published 20-slot window.
+
+    The store is already scoped to this dataset. A gap in the last five days never
+    makes an in-progress or interrupted upload eligible for deletion.
+    """
+    import re
+
+    entries, etag = store.index()
+    if not entries or not etag:
+        raise ValueError("missing index")
+    latest = max(entries)
+    if entries != window(entries, latest):
+        raise ValueError("index still references expired data")
+    for cycle, summary in entries.items():
+        if not re.fullmatch("[a-f0-9]{64}", summary.get("revision", "")) or validate_cycle(
+            cycle
+        ).strftime("%Y-%m-%dT%H:00Z") != summary.get("valid"):
+            raise ValueError("invalid index")
+    cutoff = validate_cycle(latest) - timedelta(hours=6 * (SLOTS - 1))
+    catalog, _ = load_catalog(True)
+    names = {
+        filename(dict(key=p["key"], kind=p["style"]["kind"]))
+        for p in plan(catalog, set(catalog["levels"]), True)
+    }
+    names.add("manifest.json")
+    expired = []
+    for key in store.keys():
+        match = re.fullmatch(r"runs/([0-9]{10})/[a-f0-9]{64}/([a-z0-9.-]+)", key)
+        if match and match[2] in names and validate_cycle(match[1]) < cutoff:
+            expired.append(key)
+    if not expired:
+        return 0
+    if len(expired) > 2000 or store.index()[1] != etag:
+        raise ValueError("unsafe cleanup")
+    for key in expired:
+        store.retire(key)
+    return len(expired)

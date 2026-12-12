@@ -1,6 +1,5 @@
 """Run identical ANL products on one, two or four hosted runners."""
 
-from pathlib import Path
 from hashlib import sha256
 import argparse
 import json
