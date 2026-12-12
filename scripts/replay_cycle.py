@@ -5,7 +5,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from archive import digest, publish
+from archive import SLOTS, digest, publish
 from publish_cycle import PREFIX
 
 
@@ -44,22 +44,29 @@ class Snapshot:
             target.write(body)
 
     def commit(self, body, etag):
-        if etag is not None:
-            raise ValueError("only one cycle per snapshot")
-        self.create("index.json", body)
+        if self.index()[1] != etag:
+            raise ValueError("stale snapshot index")
+        temporary = self.root / "index.tmp"
+        with temporary.open("xb") as stream:
+            stream.write(body)
+        temporary.replace(self.root / "index.json")
 
 
-def snapshot(folder, parent):
+def snapshot(folder, parent, *others):
+    if len(others) >= SLOTS:
+        raise ValueError("too many cycles for one snapshot")
     dest = Path(tempfile.mkdtemp(prefix="replay-", dir=parent))
     store = Snapshot(dest)
-    publish(store, folder)
-    if publish(store, folder) != 0:
-        raise ValueError("repeated publication did not reuse existing files")
+    for source in (folder, *others):
+        publish(store, source)
+        if publish(store, source) != 0:
+            raise ValueError("repeated publication did not reuse existing files")
     return dest
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
+    parser.add_argument("others", type=Path, nargs="*")
     args = parser.parse_args()
-    print(snapshot(args.folder, args.folder.resolve().parent))
+    print(snapshot(args.folder, args.folder.resolve().parent, *args.others))

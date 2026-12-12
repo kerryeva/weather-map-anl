@@ -1,0 +1,37 @@
+name: ANL automatic cycle rehearsal
+on:
+  push:
+    branches: [test/anl-benchmark]
+    paths: [.github/workflows/rehearse-anl.yml]
+permissions:
+  contents: read
+concurrency:
+  group: anl-rehearsal
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'kerryeva/weather-map-anl' && github.event.before == 'e553f593921d7b41ed515fa4d8175d8097fb8bc9' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      POLYGON_CLIPPING_MAX_QUEUE_SIZE: '2000000'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with: {node-version: '26.13.1', package-manager-cache: false}
+      - run: python -m pip install -r requirements.txt && npm ci --ignore-scripts --no-audit --no-fund
+      - run: python -m unittest discover -s tests && npm test
+      - name: Select a UTC cycle and verify the local snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e work/cache
+          python -u scripts/cycle_runner.py | tee rehearsal.log
+          grep '^Rehearsal ' rehearsal.log >> "$GITHUB_STEP_SUMMARY"
+          folder="$(head -1 "$(awk '/^Build log / {print $3}' rehearsal.log)")"
+          python scripts/content_hash.py "$folder"
+          node scripts/geometry_hash.mjs "$folder"
