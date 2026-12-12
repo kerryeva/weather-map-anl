@@ -14,7 +14,7 @@ async function ready(cycle, request) {
   const base = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.' + cycle.slice(0,8)
     + '/' + cycle.slice(8) + '/atmos/gfs.t' + cycle.slice(8) + 'z.pgrb2.0p25.';
   for (const suffix of ['anl','anl.idx','f000','f000.idx']) {
-    const r = await request(base + suffix, {method:'HEAD', redirect:'error', signal:AbortSignal.timeout(10000)});
+    const r = await request(base + suffix, {method:'HEAD', redirect:'manual', signal:AbortSignal.timeout(10000)});
     if (r.status === 404) return false;
     if (!r.ok || !(Number(r.headers.get('content-length')) > 0)) throw Error('NOAA HEAD ' + r.status);
   }
@@ -33,7 +33,7 @@ export async function decide(at, token, {request=fetch, runId=null, clock=Date.n
   async function github(url, post=false) {
     const headers = {'User-Agent':'anl-pilot-scheduler', Authorization:'Bearer ' + token,
       Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
-    const options = {headers, redirect:'error', signal:AbortSignal.timeout(10000)};
+    const options = {headers, redirect:'manual', signal:AbortSignal.timeout(10000)};
     if (post) {
       headers['Content-Type'] = 'application/json';
       options.method = 'POST';

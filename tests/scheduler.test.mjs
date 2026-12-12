@@ -9,7 +9,7 @@ function fake({waitingLatest=false,cache=null,race=false,runs=[], missing='', co
   const calls = [];
   async function request(url, options) {
     calls.push(url);
-    assert.equal(options.redirect,'error');
+    assert.equal(options.redirect,'manual');
     if (url.startsWith('https://noaa-gfs-bdp-pds.s3.amazonaws.com/')) {
       assert.equal(options.method,'HEAD');
       assert.equal(options.headers,undefined);
@@ -147,4 +147,18 @@ test('only confirmed cycles survive a cold start, and only until the next ANL wi
   assert.equal(await next.run(),'current');
   assert.deepEqual(next.calls,[]);
   assert.equal(await fake({at:START+6*3600000,cache:cold()}).run(),'dispatched');
+});
+
+test('Worker rejects GitHub and NOAA redirects without following them',async()=>{
+  for (const target of ['GitHub','NOAA']) {
+    let calls=0;
+    const request=async (url,options)=>{
+      calls++;
+      assert.equal(options.redirect,'manual');
+      if(target==='NOAA' && calls===1) return Response.json({workflow_runs:[]});
+      return Response.redirect('https://example.invalid/',302);
+    };
+    await assert.rejects(decide(START,'dummy',{request,clock:()=>START}),/302/);
+    assert.equal(calls,target==='GitHub'?1:2);
+  }
 });
