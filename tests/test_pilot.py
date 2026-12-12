@@ -62,6 +62,18 @@ class PilotTests(unittest.TestCase):
             self.run_at(11, lambda _: self.fail("unexpected probe"))
         self.build.assert_not_called()
 
+    def test_waiting_marker_only_for_latest_cycle(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile() as output, patch.dict(os.environ, GITHUB_OUTPUT=output.name):
+            self.assertFalse(self.run_at(0, lambda c: "waiting-f000"))
+            self.assertEqual(output.read(), b"waiting_latest=true\n")
+            self.wait.reset_mock()
+            for _ in range(2):
+                self.assertFalse(self.run_at(1, lambda c: "ready" if c == pilot.PILOT[1] else "waiting-anl"))
+            self.assertEqual(output.read(), b"")
+            self.wait.assert_not_called()
+            self.build.assert_called_once_with(pilot.PILOT[1])
+
     def test_missing_supplement_then_newest_and_gap(self):
         before = self.api.objects.copy()
         self.assertFalse(self.run_at(0, lambda c: "waiting-f000"))
@@ -180,10 +192,29 @@ class PilotTests(unittest.TestCase):
         expected = []
         at = pilot.START
         while at < pilot.STOP:
-            expected.append(at)
+            if at.minute == 42 or (at - pilot.START) % runner.STEP < timedelta(hours=3):
+                expected.append(at)
             at += timedelta(minutes=30)
-        self.assertEqual(actual, expected)
-        self.assertEqual(pilot.due(actual[-1]), set(pilot.PILOT))
+        self.assertEqual(sorted(actual), expected)
+        self.assertEqual(pilot.due(max(actual)), set(pilot.PILOT))
+        self.assertTrue(all(b-a <= timedelta(hours=1) for a, b in zip(expected,expected[1:])))
+
+    def test_competing_schedule_and_dispatch_generate_once_under_workflow_slot(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier, Lock
+        arrivals, slot = Barrier(2), Lock()
+        def run(event):
+            arrivals.wait(timeout=5)
+            # Emulate GitHub's shared concurrency group. Actual pilot and publisher,
+            # conditionally written in-memory objects and actual index readback.
+            with slot:
+                return self.run_at(0)
+        with patch.object(self.api, 'put_object', wraps=self.api.put_object) as puts:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                self.assertEqual(list(pool.map(run, ['schedule', 'workflow_dispatch'])), [True, True])
+            self.assertEqual(puts.call_count, 49)
+        self.build.assert_called_once_with(pilot.PILOT[0])
+        self.assertEqual(len(CycleStore(self.api).index()[0]), 5)
 
     def test_dispatch_duplicate_after_schedule_and_confirmation(self):
         import tempfile

@@ -111,6 +111,11 @@ def produce(client, at, generate, check=runner.probe, sleep=time.sleep):
             break
         if result["status"] == "waiting":
             waiting = True
+            # Once the newest cycle is safe, let the next recovery run
+            # revisit old gaps without occupying a runner for seven minutes.
+            if (not any(p["cycle"] == max(due(at)) for p in result["probes"])
+                    and now() < STOP - timedelta(minutes=30)):
+                break
             delay = next(waits, None)
             if delay is None or (STOP - now()).total_seconds() <= delay:
                 break
@@ -122,6 +127,9 @@ def produce(client, at, generate, check=runner.probe, sleep=time.sleep):
     if missing:
         if waiting and now() < STOP - timedelta(minutes=30):
             report(status="pending", missing=missing)
+            if max(due(at)) in missing and os.getenv("GITHUB_OUTPUT"):
+                with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                    print("waiting_latest=true", file=out)
             return False
         raise RuntimeError("due pilot cycles still missing")
     return True

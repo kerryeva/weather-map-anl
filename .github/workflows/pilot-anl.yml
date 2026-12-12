@@ -5,10 +5,13 @@ on:
     paths: [.github/workflows/pilot-anl.yml]
   workflow_dispatch:
   schedule:
-    - cron: '42 9 12 12 *'
-    - cron: '12,42 10-23 12 12 *'
-    - cron: '12,42 * 13,14 12 *'
-    - cron: '12,42 0-5 15 12 *'
+    # Hourly recovery, half-hourly for the first 2.5 h of each due window.
+    - cron: '42 9-23 12 12 *'
+    - cron: '12 10,11,12,16,17,18,22,23 12 12 *'
+    - cron: '42 * 13,14 12 *'
+    - cron: '12 0,4,5,6,10,11,12,16,17,18,22,23 13,14 12 *'
+    - cron: '42 0-5 15 12 *'
+    - cron: '12 0,4,5 15 12 *'
 permissions:
   actions: read
   contents: read
@@ -65,6 +68,9 @@ jobs:
             schedule|workflow_dispatch) python -u scripts/pilot.py publish ;;
             *) exit 1 ;;
           esac
+      - name: Waiting for current NOAA cycle
+        if: success() && steps.result.outputs.waiting_latest == 'true'
+        run: echo "Awaiting latest NOAA data"
       - name: All due cycles verified
         if: success() && steps.result.outputs.confirmed == 'true'
         run: echo "No outstanding due cycles"
