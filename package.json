@@ -1,0 +1,16 @@
+{
+  "name": "weather-map-anl",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {"test": "node --test tests/*.test.mjs"},
+  "dependencies": {
+    "@mapbox/vector-tile": "3.0.0",
+    "d3-contour": "4.0.2",
+    "geojson-vt": "4.0.2",
+    "pbf": "5.1.2",
+    "polygon-clipping": "0.15.7",
+    "vt-pbf": "3.1.3"
+  }
+}
