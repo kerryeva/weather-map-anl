@@ -104,13 +104,28 @@ class ArchiveTests(unittest.TestCase):
         s = self.store
         s.data["weather-v1/ifs/full/keep"] = b"protected"
         s.data["runs/2025010100/" + 64 * "a" + "/unrelated.pmtiles"] = b"protected"
-        for i in range(21):
+        for i in range(29):
             if i == 10:
                 continue
             cycle = self.fixture(i)
             self.assertEqual(47, archive.publish(s, self.path))
         entries, _ = s.index()
-        self.assertEqual(len(entries), 19)
+        self.assertEqual(len(entries), 28)
+        self.assertIn("2026113018", entries)
+        self.assertEqual(0, archive.cleanup_expired(s))
+        before = s.data["index.json"]
+        cycle = self.fixture(29)
+        self.assertEqual(43, archive.publish(s, self.path, False))
+        self.assertEqual(before, s.data["index.json"])
+        s.fail = True
+        with self.assertRaisesRegex(ValueError, "lost lease"):
+            archive.publish(s, self.path)
+        self.assertEqual(before, s.data["index.json"])
+        self.assertEqual(0, archive.cleanup_expired(s))
+        s.fail = False
+        self.assertEqual(0, archive.publish(s, self.path))
+        entries, _ = s.index()
+        self.assertEqual(len(entries), 28)
         self.assertEqual(max(entries), cycle)
         self.assertNotIn("2026113018", entries)
         self.assertEqual(48, archive.cleanup_expired(s))
@@ -119,6 +134,27 @@ class ArchiveTests(unittest.TestCase):
         self.fixture(0)
         with self.assertRaisesRegex(ValueError, "expired"):
             archive.publish(s, self.path)
+
+    def test_unavailable_f000_or_special_never_replaces_a_cycle(self):
+        s = self.store
+        archive.publish(s, self.path)
+        before = s.data.copy()
+        for name in ("surface-wind", "tropopause-temp"):
+            self.fixture(1)
+            path = self.path / "manifest.json"
+            report = json.loads(path.read_text())
+            next(p for p in report["products"] if p["key"] == name)["status"] = "unavailable"
+            path.write_bytes(archive.encoded(report))
+            with self.assertRaisesRegex(ValueError, "incomplete cycle"):
+                archive.publish(s, self.path)
+            self.assertEqual(before, s.data)
+
+    def test_nine_gb_limit_includes_files_pending_retirement(self):
+        self.assertEqual(archive.MAX_STORE, 9_000_000_000)
+        with patch.object(self.store, "size", return_value=8_999_999_999):
+            with self.assertRaisesRegex(ValueError, "budget"):
+                archive.publish(self.store, self.path)
+            self.assertEqual(0, self.store.writes)
 
     def test_partial_and_duplicate(self):
         s = self.store

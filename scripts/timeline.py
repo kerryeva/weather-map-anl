@@ -1,4 +1,4 @@
-"""Build a local, read-only five-day ANL time index from explicitly selected runs."""
+"""Build a local, read-only 28-cycle ANL time index from explicitly selected runs."""
 
 import argparse
 import json
@@ -7,9 +7,9 @@ from hashlib import sha256
 from pathlib import Path
 
 from source import validate_cycle
+from archive import SLOTS
 
 STEP = timedelta(hours=6)
-SLOTS = 20
 
 
 def index(reports):
@@ -18,7 +18,9 @@ def index(reports):
     for report in reports:
         if report.get("dataset") != "GFS ANL" or report.get("schema") != 1:
             raise ValueError("资料类型或版本不兼容")
-        if not report["coreReady"]:
+        if (not report["coreReady"] or report["supplement"] != "ready"
+                or report.get("special") != "ready"
+                or any(p["status"] != "verified" for p in report["products"])):
             continue
         stamp = validate_cycle(report["cycle"])
         if stamp.strftime("%Y-%m-%dT%H:00Z") != report["valid"]:
@@ -42,9 +44,11 @@ def index(reports):
         )
     if not ready:
         raise ValueError("没有可用时次")
+    ready = {stamp: ready[stamp] for stamp in sorted(ready)[-SLOTS:]}
     latest = max(ready)
+    length = max(SLOTS, (latest - min(ready)) // STEP + 1)
     slots = []
-    for i in reversed(range(SLOTS)):
+    for i in reversed(range(length)):
         stamp = latest - i * STEP
         slots.append(
             dict(

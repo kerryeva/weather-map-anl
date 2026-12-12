@@ -1,15 +1,15 @@
-"""Five-day index and immutable products. No storage credentials in this module."""
+"""Rolling index of complete cycles and immutable products. No storage credentials in this module."""
 
 import json
-from datetime import timedelta
+import re
 from hashlib import sha256
 from source import validate_cycle
 from analyze import load_catalog, plan
 
 MAX_FILE = 16_000_000
-MAX_CYCLE = 240_000_000
-MAX_STORE = 8_000_000_000
-SLOTS = 20
+MAX_CYCLE = 300_000_000
+MAX_STORE = 9_000_000_000
+SLOTS = 28
 
 
 def encoded(value):
@@ -20,13 +20,31 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
+def required_products():
+    catalog, _ = load_catalog(True)
+    return plan(catalog, set(catalog["levels"]), True)
+
+
 def window(entries, cycle):
-    stamps = [validate_cycle(c) for c in entries] + [validate_cycle(cycle)]
-    end = max(stamps)
-    start = end - timedelta(hours=6 * (SLOTS - 1))
-    if validate_cycle(cycle) < start:
+    """Rank completed cycles by valid time. Gaps do not consume a slot."""
+    validate_cycle(cycle)
+    for stamp in entries:
+        validate_cycle(stamp)
+    selected = sorted(set(entries) | {cycle})[-SLOTS:]
+    if cycle not in selected:
         raise ValueError("expired cycle")
-    return {c: entries[c] for c in sorted(entries) if validate_cycle(c) >= start}
+    return {c: entries[c] for c in selected if c in entries}
+
+
+def validate_index(entries):
+    if not entries or len(entries) > SLOTS:
+        raise ValueError("invalid index size")
+    count = len(required_products())
+    for cycle, summary in entries.items():
+        if (summary.get("count") != count
+                or not re.fullmatch("[a-f0-9]{64}", summary.get("revision", ""))
+                or validate_cycle(cycle).strftime("%Y-%m-%dT%H:00Z") != summary.get("valid")):
+            raise ValueError("incomplete or invalid index")
 
 
 def package(folder, with_surface=True):
@@ -69,8 +87,9 @@ def package(folder, with_surface=True):
         rows[key] = dict(
             key=key, kind=kind, source=p["source"], bytes=p["bytes"], sha256=p["sha256"]
         )
-    if not all(p["key"] in rows for p in expected.values() if p["stage"] == "anl"):
-        raise ValueError("missing core products")
+    missing = [k for k, p in expected.items() if k not in rows and (with_surface or p["source"] == "anl")]
+    if missing:
+        raise ValueError("incomplete cycle: " + ", ".join(missing))
     if sum(p["bytes"] for p in rows.values()) > MAX_CYCLE:
         raise ValueError("cycle budget exceeded")
     return dict(schema=1, cycle=cycle, valid=report["valid"], products=list(rows.values()))
@@ -88,6 +107,8 @@ def publish(store, folder, with_surface=True):
     data = package(folder, with_surface)
     cycle = data["cycle"]
     index, etag = store.index()
+    if index:
+        validate_index(index)
     kept = window(index, cycle)
     previous = kept.get(cycle)
     if previous:
@@ -95,16 +116,12 @@ def publish(store, folder, with_surface=True):
         if digest(old) != previous["revision"]:
             raise ValueError("bad previous digest")
         before = {p["key"]: p for p in json.loads(old)["products"]}
-        # A late F000 can extend a cycle. Never replace already published fields here.
-        for p in data["products"]:
-            if before.setdefault(p["key"], p) != p:
-                raise ValueError("conflicting product")
-        data["products"] = list(before.values())
+        if any(before.get(p["key"]) != p for p in data["products"]):
+            raise ValueError("conflicting product")
+        return 0
     data["products"].sort(key=lambda p: p["key"])
     body = encoded(data)
     revision = digest(body)
-    if previous and previous["revision"] == revision:
-        return 0
     pending = {}
     for p in data["products"]:
         key = object_key(cycle, p)
@@ -131,6 +148,10 @@ def publish(store, folder, with_surface=True):
         if digest(blob) != p["sha256"]:
             raise ValueError("file changed")
         store.create(key, blob)
+    # The isolated probe can stage ANL files while waiting for F000.
+    # Until every enabled product is verified, never advance the public index.
+    if not with_surface:
+        return len(pending)
     if not store.matches(index_key, revision, len(body)):
         store.create(index_key, body)
     if store.read(index_key) != body:
@@ -140,29 +161,19 @@ def publish(store, folder, with_surface=True):
 
 
 def cleanup_expired(store):
-    """Retire only validated run objects older than the published 20-slot window.
-
-    The store is already scoped to this dataset. A gap in the last five days never
-    makes an in-progress or interrupted upload eligible for deletion.
-    """
-    import re
-
+    """Only retire superseded objects after a full index is durably visible."""
     entries, etag = store.index()
-    if not entries or not etag:
-        raise ValueError("missing index")
-    latest = max(entries)
-    if entries != window(entries, latest):
-        raise ValueError("index still references expired data")
-    for cycle, summary in entries.items():
-        if not re.fullmatch("[a-f0-9]{64}", summary.get("revision", "")) or validate_cycle(
-            cycle
-        ).strftime("%Y-%m-%dT%H:00Z") != summary.get("valid"):
-            raise ValueError("invalid index")
-    cutoff = validate_cycle(latest) - timedelta(hours=6 * (SLOTS - 1))
-    catalog, _ = load_catalog(True)
+    if not entries:
+        return 0
+    if not etag:
+        raise ValueError("missing index revision")
+    validate_index(entries)
+    if len(entries) < SLOTS:
+        return 0
+    cutoff = validate_cycle(min(entries))
     names = {
         filename(dict(key=p["key"], kind=p["style"]["kind"]))
-        for p in plan(catalog, set(catalog["levels"]), True)
+        for p in required_products()
     }
     names.add("manifest.json")
     expired = []

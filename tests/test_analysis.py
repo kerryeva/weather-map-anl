@@ -175,20 +175,21 @@ class ReviewTests(unittest.TestCase):
                 valid=valid,
                 catalogSha256="abc",
                 products=[row],
-                supplement="unavailable",
+                supplement="ready", special="ready",
             )
 
         samples = [make(c) for c in ["2026121118", "2026120700", "2026120618", "2026121106"]]
         samples.append(dict(make("2026121200"), coreReady=False))
+        samples.append(dict(make("2026121206"), supplement="unavailable"))
         result = index(samples)
         slots = result["slots"]
-        self.assertEqual(len(slots), 20)
-        self.assertEqual(slots[0]["cycle"], "2026120700")
+        self.assertEqual(len(slots), 28)
+        self.assertEqual(slots[0]["cycle"], "2026120500")
         self.assertEqual(result["defaultCycle"], "2026121118")
         self.assertFalse(slots[-2]["available"])
         self.assertNotIn("products", slots[-2])
-        self.assertEqual(sum(s["available"] for s in slots), 3)
-        self.assertEqual(slots[-1]["supplement"], "unavailable")
+        self.assertEqual(sum(s["available"] for s in slots), 4)
+        self.assertEqual(slots[-1]["supplement"], "ready")
         with self.assertRaises(ValueError):
             index(samples + [samples[0]])
         with self.assertRaises(ValueError):
