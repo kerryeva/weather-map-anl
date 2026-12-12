@@ -1,0 +1,59 @@
+name: ANL three-cycle backfill 20261211
+on:
+  push:
+    branches: [test/anl-benchmark]
+    paths: [.github/workflows/backfill-20261211.yml]
+permissions:
+  contents: read
+concurrency:
+  group: anl-publish
+  cancel-in-progress: false
+jobs:
+  historical-cycles:
+    if: github.repository == 'kerryeva/weather-map-anl' && github.run_attempt == '1' && github.event.before == '85b91cd0dfa6ec84dcb7f2463f9f420059793ecc'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      POLYGON_CLIPPING_MAX_QUEUE_SIZE: '2000000'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with: {node-version: '26.13.1', package-manager-cache: false}
+      - name: Check ANL configuration names
+        env:
+          ACCOUNT: ${{ secrets.ANL_R2_ACCOUNT_ID != '' }}
+          BUCKET: ${{ secrets.ANL_R2_BUCKET != '' }}
+          ACCESS: ${{ secrets.ANL_R2_ACCESS_KEY_ID != '' }}
+          SECRET: ${{ secrets.ANL_R2_SECRET_ACCESS_KEY != '' }}
+        run: test "$ACCOUNT$BUCKET$ACCESS$SECRET" = truetruetruetrue
+      - run: python -m pip install -r requirements.txt boto3==1.44.3 && npm ci --ignore-scripts --no-audit --no-fund
+      - run: python -m unittest discover -s tests && npm test
+      - name: Build and verify three isolated cycles before any write
+        run: |
+          set -euo pipefail
+          build_cycle() {
+            local cycle="$1"
+            python -u scripts/analyze.py "$cycle" --levels 1000 925 850 700 500 300 250 200 --special > "$cycle.log"
+            python scripts/verify.py "$(head -1 "$cycle.log")"
+          }
+          pids=()
+          for cycle in 2026121118 2026121112 2026121106; do
+            build_cycle "$cycle" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+      - name: Backfill 18, 12, 06 UTC without retirement and verify all four cycles
+        env:
+          ANL_R2_ACCOUNT_ID: ${{ secrets.ANL_R2_ACCOUNT_ID }}
+          ANL_R2_BUCKET: ${{ secrets.ANL_R2_BUCKET }}
+          ANL_R2_ACCESS_KEY_ID: ${{ secrets.ANL_R2_ACCESS_KEY_ID }}
+          ANL_R2_SECRET_ACCESS_KEY: ${{ secrets.ANL_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          python -u scripts/backfill_20261211.py --backfill-20261211 \
+            "$(head -1 2026121118.log)" "$(head -1 2026121112.log)" "$(head -1 2026121106.log)" | tee results.log
+          grep -E '^(Readback|Published|Verified) ' results.log >> "$GITHUB_STEP_SUMMARY"
