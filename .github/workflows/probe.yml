@@ -1,0 +1,45 @@
+name: ANL isolated R2 validation
+on:
+  push:
+    branches: [test/anl-benchmark]
+    paths: [.github/workflows/probe.yml]
+permissions:
+  contents: read
+concurrency:
+  group: anl-private-probe
+  cancel-in-progress: false
+jobs:
+  private-probe:
+    if: github.repository == 'kerryeva/weather-map-anl'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      POLYGON_CLIPPING_MAX_QUEUE_SIZE: '2000000'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with: {node-version: '26', package-manager-cache: false}
+      - name: Check ANL configuration names
+        env:
+          ACCOUNT: ${{ secrets.ANL_R2_ACCOUNT_ID != '' }}
+          BUCKET: ${{ secrets.ANL_R2_BUCKET != '' }}
+          ACCESS: ${{ secrets.ANL_R2_ACCESS_KEY_ID != '' }}
+          SECRET: ${{ secrets.ANL_R2_SECRET_ACCESS_KEY != '' }}
+        run: test "$ACCOUNT$BUCKET$ACCESS$SECRET" = truetruetruetrue
+      - run: python -m pip install -r requirements.txt boto3==1.44.3 && npm ci --ignore-scripts --no-audit --no-fund
+      - run: python -m unittest discover -s tests && npm test
+      - name: Generate and verify one cycle
+        run: |
+          python -u scripts/analyze.py 2026121118 --levels 1000 925 850 700 500 300 250 200 --special | tee build.log
+          python scripts/verify.py "$(head -1 build.log)"
+      - name: Check ANL writes, backfill, idempotence, byte ranges and cleanup
+        env:
+          ANL_R2_ACCOUNT_ID: ${{ secrets.ANL_R2_ACCOUNT_ID }}
+          ANL_R2_BUCKET: ${{ secrets.ANL_R2_BUCKET }}
+          ANL_R2_ACCESS_KEY_ID: ${{ secrets.ANL_R2_ACCESS_KEY_ID }}
+          ANL_R2_SECRET_ACCESS_KEY: ${{ secrets.ANL_R2_SECRET_ACCESS_KEY }}
+        run: python scripts/probe_r2.py "$(head -1 build.log)"
