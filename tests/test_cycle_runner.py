@@ -43,15 +43,15 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(check.call_count, 2)
 
     def test_bounded_search_and_invalid_index(self):
-        entries = index("2026113000")
-        self.assertEqual(len(list(runner.eligible(NOW, entries))), 28)
-        self.assertEqual(len(list(runner.eligible(NOW + timedelta(hours=3), entries))), 27)
+        entries = index("2026110100")
+        self.assertEqual(len(list(runner.eligible(NOW, entries))), archive.SLOTS)
+        self.assertEqual(len(list(runner.eligible(NOW + timedelta(hours=3), entries))), archive.SLOTS - 1)
         check = Mock(return_value="waiting-anl")
         self.assertIsNone(runner.select_cycle(NOW, entries, check)[0])
         self.assertEqual(check.call_count, 4)
         with self.assertRaisesRegex(ValueError, "future index"):
             runner.select_cycle(NOW, index("2026121212"), check)
-        entries["2026113000"]["count"] = 43
+        entries["2026110100"]["count"] = 43
         with self.assertRaisesRegex(ValueError, "invalid index"):
             runner.select_cycle(NOW, entries, check)
 
@@ -102,20 +102,21 @@ class PassTests(unittest.TestCase):
     def run_slot(self, i, check=lambda c: "ready"):
         return runner.run_once(self.now + i * runner.STEP, self.store, self.generate, check)
 
-    def test_29_cycles_with_gap_and_no_duplicates(self):
-        for i in range(29):
+    def test_rollover_with_gap_and_no_duplicates(self):
+        self.store.limit = 20000
+        for i in range(archive.SLOTS + 1):
             if i == 3:
                 continue
             report = self.run_slot(i)
             self.assertEqual(report["created"], 47)
             self.assertEqual(report["selected"], (self.clock + i * runner.STEP).strftime("%Y%m%d%H"))
         before = self.store.writes
-        missing = self.run_slot(28)
+        missing = self.run_slot(archive.SLOTS)
         self.assertEqual(missing["selected"], "2026120112")
         self.assertEqual(self.store.writes - before, 49)
-        self.assertEqual(len(self.store.index()[0]), 28)
+        self.assertEqual(len(self.store.index()[0]), archive.SLOTS)
         self.assertEqual(archive.cleanup_expired(self.store), 48)
-        self.assertEqual(self.run_slot(28)["status"], "current")
+        self.assertEqual(self.run_slot(archive.SLOTS)["status"], "current")
         self.assertEqual(self.store.writes - before, 49)
 
     def test_wait_retry_and_budget(self):

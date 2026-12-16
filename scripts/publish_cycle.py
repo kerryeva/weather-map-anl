@@ -128,7 +128,7 @@ def main(args=None):
         return
     age = datetime.now(timezone.utc).replace(tzinfo=None) - validate_cycle(cycle)
     if opts.publish_cycle != cycle or not timedelta(0) <= age < timedelta(hours=6 * SLOTS):
-        raise ValueError("cycle mismatch or outside seven days")
+        raise ValueError("cycle mismatch or outside retention window")
     store = CycleStore(connect())
     # Finish previously interrupted retirements first. A failed delete stops new writes.
     removed = cleanup_expired(store)

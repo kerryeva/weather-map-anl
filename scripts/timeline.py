@@ -1,4 +1,4 @@
-"""Build a local, read-only 28-cycle ANL time index from explicitly selected runs."""
+"""Build a local, read-only 120-cycle ANL time index from explicitly selected runs."""
 
 import argparse
 import json

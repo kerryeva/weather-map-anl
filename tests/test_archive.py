@@ -104,17 +104,17 @@ class ArchiveTests(unittest.TestCase):
         s = self.store
         s.data["weather-v1/ifs/full/keep"] = b"protected"
         s.data["runs/2025010100/" + 64 * "a" + "/unrelated.pmtiles"] = b"protected"
-        for i in range(29):
+        for i in range(archive.SLOTS + 1):
             if i == 10:
                 continue
             cycle = self.fixture(i)
             self.assertEqual(47, archive.publish(s, self.path))
         entries, _ = s.index()
-        self.assertEqual(len(entries), 28)
+        self.assertEqual(len(entries), archive.SLOTS)
         self.assertIn("2026113018", entries)
         self.assertEqual(0, archive.cleanup_expired(s))
         before = s.data["index.json"]
-        cycle = self.fixture(29)
+        cycle = self.fixture(archive.SLOTS + 1)
         self.assertEqual(43, archive.publish(s, self.path, False))
         self.assertEqual(before, s.data["index.json"])
         s.fail = True
@@ -125,7 +125,7 @@ class ArchiveTests(unittest.TestCase):
         s.fail = False
         self.assertEqual(0, archive.publish(s, self.path))
         entries, _ = s.index()
-        self.assertEqual(len(entries), 28)
+        self.assertEqual(len(entries), archive.SLOTS)
         self.assertEqual(max(entries), cycle)
         self.assertNotIn("2026113018", entries)
         self.assertEqual(48, archive.cleanup_expired(s))

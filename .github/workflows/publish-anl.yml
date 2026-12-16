@@ -1,17 +1,21 @@
-name: ANL 12-cycle pilot
+name: Publish GFS ANL tiles
 on:
   push:
     branches: [main]
-    paths: [.github/workflows/pilot-anl.yml]
+    paths:
+      - .github/workflows/publish-anl.yml
+      - scripts/production.py
+      - scripts/archive.py
+      - scripts/cycle_runner.py
+      - scripts/publish_cycle.py
+      - automation/scheduler/gate.mjs
+      - automation/scheduler/worker.mjs
+      - automation/scheduler/completion.mjs
   workflow_dispatch:
   schedule:
     # Hourly recovery, half-hourly for the first 2.5 h of each due window.
-    - cron: '42 9-23 12 12 *'
-    - cron: '12 10,11,12,16,17,18,22,23 12 12 *'
-    - cron: '42 * 13,14 12 *'
-    - cron: '12 0,4,5,6,10,11,12,16,17,18,22,23 13,14 12 *'
-    - cron: '42 0-5 15 12 *'
-    - cron: '12 0,4,5 15 12 *'
+    - cron: '42 * * * *'
+    - cron: '12 0,4,5,6,10,11,12,16,17,18,22,23 * * *'
 permissions:
   actions: read
   contents: read
@@ -19,25 +23,17 @@ concurrency:
   group: anl-publish
   cancel-in-progress: false
 jobs:
-  pilot:
-    if: github.repository == 'kerryeva/weather-map-anl' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.before == '1a7da08999b9443a88a1aca8a328ea8d38f7b0d3')
+  publish:
+    if: github.repository == 'kerryeva/weather-map-anl' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
       OPENBLAS_NUM_THREADS: '1'
       POLYGON_CLIPPING_MAX_QUEUE_SIZE: '2000000'
     steps:
-      - name: Limit pilot to December 2026 UTC
-        id: date
-        run: |
-          if [[ "$(date -u +%Y%m%d%H%M)" < 202612150600 ]]; then
-            echo "active=true" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        if: steps.date.outputs.active == 'true'
         with: {persist-credentials: false}
       - name: Check completion before installing dependencies
-        if: steps.date.outputs.active == 'true'
         id: window
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,7 +50,7 @@ jobs:
       - name: Run offline regression tests
         if: steps.window.outputs.active == 'true'
         run: python -m unittest discover -s tests && npm test
-      - name: Inspect on push or verify due analyses
+      - name: Inspect on push or publish due analyses
         id: result
         if: steps.window.outputs.active == 'true'
         env:
@@ -64,8 +60,8 @@ jobs:
           ANL_R2_SECRET_ACCESS_KEY: ${{ secrets.ANL_R2_SECRET_ACCESS_KEY }}
         run: |
           case "$GITHUB_EVENT_NAME" in
-            push) python -u scripts/pilot.py inspect ;;
-            schedule|workflow_dispatch) python -u scripts/pilot.py publish ;;
+            push) python -u scripts/production.py inspect ;;
+            schedule|workflow_dispatch) python -u scripts/production.py publish ;;
             *) exit 1 ;;
           esac
       - name: Waiting for current NOAA cycle

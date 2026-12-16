@@ -67,11 +67,11 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(0, archive.publish(s, self.path))
         self.assertEqual(0, s.writes)
         self.assertEqual(s.size(), sum(map(len, self.api.objects.values())))
-        for i in range(1, 28):
+        for i in range(1, archive.SLOTS):
             self.fixture(i)
             archive.publish(s, self.path)
             s = self.reopen()
-        latest = self.fixture(29)
+        latest = self.fixture(archive.SLOTS + 1)
         s = self.reopen()
         self.assertEqual(47, archive.publish(s, self.path))
         with patch.object(self.api, "delete_object", side_effect=RuntimeError("unavailable")):
@@ -79,7 +79,7 @@ class PublisherTests(unittest.TestCase):
                 archive.cleanup_expired(s)
         self.assertEqual(48, archive.cleanup_expired(self.reopen()))
         self.assertEqual(latest, max(self.reopen().index()[0]))
-        self.assertEqual(28 * 48 + 1, len(self.reopen().objects))
+        self.assertEqual(archive.SLOTS * 48 + 1, len(self.reopen().objects))
         self.assertEqual(self.api.objects["weather-v1/ifs/sentinel"], b"protected")
 
     def test_readback_precedes_index_and_recovery(self):

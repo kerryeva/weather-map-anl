@@ -9,7 +9,7 @@ from analyze import load_catalog, plan
 MAX_FILE = 16_000_000
 MAX_CYCLE = 300_000_000
 MAX_STORE = 9_000_000_000
-SLOTS = 28
+SLOTS = 120
 
 
 def encoded(value):

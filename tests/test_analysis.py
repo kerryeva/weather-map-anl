@@ -183,8 +183,8 @@ class ReviewTests(unittest.TestCase):
         samples.append(dict(make("2026121206"), supplement="unavailable"))
         result = index(samples)
         slots = result["slots"]
-        self.assertEqual(len(slots), 28)
-        self.assertEqual(slots[0]["cycle"], "2026120500")
+        self.assertEqual(len(slots), 120)
+        self.assertEqual(slots[0]["cycle"], "2026111200")
         self.assertEqual(result["defaultCycle"], "2026121118")
         self.assertFalse(slots[-2]["available"])
         self.assertNotIn("products", slots[-2])
